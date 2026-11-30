@@ -9,8 +9,10 @@ W,H,FPS=720,1280,30  # scene stage: every scene but shot is drawn on this 9:16 s
 # config "format": "portrait" (default, 720x1280) or "landscape" (1920x1080). RVG_FORMAT overrides it.
 # landscape: shot scenes get a 16:9 layout (title left, screen right); the other scenes keep
 # their 9:16 layout, centred over a full-width background.
-FORMAT=os.environ.get('RVG_FORMAT') or CFG.get('format','portrait')
-OW,OH={'portrait':(720,1280),'landscape':(1920,1080)}[FORMAT]; LAND=OW>OH
+FORMAT=(os.environ.get('RVG_FORMAT') or CFG.get('format','portrait')).lower()
+SIZES={'portrait':(720,1280),'landscape':(1920,1080)}
+if FORMAT not in SIZES: sys.exit(f'format must be "portrait" or "landscape", got "{FORMAT}"')
+OW,OH=SIZES[FORMAT]; LAND=OW>OH
 DS=P(CFG['logo_dir'])+'/'
 C=dict(bg=(15,23,42),black=(13,15,18),white=(245,245,240),blue=(30,64,175),cyan=(6,182,212),amber=(245,158,11),steel=(71,85,105),green=(16,185,129))
 R=dict(md=8,lg=16,xl=24,pill=999)
@@ -160,7 +162,8 @@ def sc_shot(L,lt,d,sc,dd):
         if os.path.exists(fp): im=Image.open(fp).convert('RGB')
         else:  # placeholder when screenshot missing
             im=Image.new('RGB',(1440,1000),(30,41,59)); ImageDraw.Draw(im).text((80,440),'screenshot: '+sc['img'],font=F(60),fill=(148,163,184))
-        fw=1000; SHOT[sc['img']]=im.resize((fw,int(im.height*fw/im.width)),Image.LANCZOS)
+        fw=1000 if not LAND else min(im.width,1800)  # landscape shows shots larger: keep more of the original
+        SHOT[sc['img']]=im.resize((fw,int(im.height*fw/im.width)),Image.LANCZOS)
     im=SHOT[sc['img']]
     if LAND: return sc_shot_land(L,lt,d,sc,dd,im)
     label(d,150,sc['tag'],C['cyan']); ctext(d,220,sc['title'],F(50),C['white'])

@@ -38,7 +38,7 @@ Pick with `"format"` in `config.json` (default `portrait`); the same script work
 | `landscape` | 1920×1080（16:9） | PC・画面共有・YouTube |
 
 ```bash
-RVG_FORMAT=landscape PYTHON=.venv/bin/python ./run.sh   # config を書き換えずに横長で書き出す
+RVG_FORMAT=landscape PYTHON=.venv/bin/python ./run.sh   # config を書き換えずに横長で書き出す → out/video-landscape.mp4（縦長は上書きしない）
 ```
 横長では `shot` を左に見出し・右に画面の 16:9 レイアウトで描き、画面は縦横比を保ったまま全体を見せます。ほかの場面は縦型のレイアウトを横長の背景の中央に置きます。
 In landscape, `shot` scenes get a 16:9 layout (title left, whole screenshot right, never stretched); the other scenes keep their 9:16 layout, centred on a full-width background.
@@ -66,7 +66,7 @@ Robo Lab なら `logo_dir` を `.../robo-lab` にし、`C` のアクセント色
 Fonts: Noto Sans JP（日本語）/ Roboto（英字）— デザインシステム指定書体。イージングは `cubic-bezier(0.16,1,0.3,1)` 相当。
 
 ## 出力設定 / Output encode (phone-safe)
-720×1280, H.264 **Main** profile level 3.1, yuv420p, CRF 21, AAC 128k, `+faststart`。横長（1920×1080）は同じ Main プロファイルの level 4.0。
+720×1280, H.264 **Main** profile level 3.1, yuv420p, CRF 21, AAC 128k, `+faststart`。横長（1920×1080）は同じ Main プロファイルの level 4.0（ファイルは縦長より大きくなる）。
 High プロファイル 1080p はスマホで再生できないことがあったため、この設定にしています。30秒で約5MB。
 
 ## ライセンス / License
