@@ -69,3 +69,10 @@ def test_alpha_color_clamped(r):
     assert r["a"]((1, 2, 3), 0) == (1, 2, 3, 0)
     assert r["a"]((1, 2, 3), 2) == (1, 2, 3, 255)
     assert r["a"]((1, 2, 3), -1) == (1, 2, 3, 0)
+
+
+def test_formats():
+    src = (ROOT / "render.py").read_text(encoding="utf-8")
+    assert "'portrait':(720,1280)" in src and "'landscape':(1920,1080)" in src
+    cfg = json.loads((ROOT / "config.json").read_text(encoding="utf-8"))
+    assert cfg.get("format", "portrait") in ("portrait", "landscape")
