@@ -5,7 +5,12 @@ CFG=json.load(open(os.environ.get('RVG_CONFIG','config.json')))
 base=os.path.dirname(os.path.abspath(os.environ.get('RVG_CONFIG','config.json')))
 P=lambda p:os.path.join(base,os.path.expanduser(p))
 from PIL import Image,ImageDraw,ImageFont,ImageFilter
-W,H,FPS=720,1280,30
+W,H,FPS=720,1280,30  # scene stage: every scene but shot is drawn on this 9:16 stage
+# config "format": "portrait" (default, 720x1280) or "landscape" (1920x1080). RVG_FORMAT overrides it.
+# landscape: shot scenes get a 16:9 layout (title left, screen right); the other scenes keep
+# their 9:16 layout, centred over a full-width background.
+FORMAT=os.environ.get('RVG_FORMAT') or CFG.get('format','portrait')
+OW,OH={'portrait':(720,1280),'landscape':(1920,1080)}[FORMAT]; LAND=OW>OH
 DS=P(CFG['logo_dir'])+'/'
 C=dict(bg=(15,23,42),black=(13,15,18),white=(245,245,240),blue=(30,64,175),cyan=(6,182,212),amber=(245,158,11),steel=(71,85,105),green=(16,185,129))
 R=dict(md=8,lg=16,xl=24,pill=999)
@@ -42,24 +47,34 @@ for i,sc in enumerate(S):
 starts=np.cumsum([0]+dur[:-1]); TOTAL=sum(dur)
 XF=0.35
 # background: deep-circuit + drifting cyan/blue/amber glows + grid
-yy,xx=np.mgrid[0:H,0:W].astype(np.float32)
+BS=2 if LAND else 1  # landscape: glows at half resolution, then upscaled (smooth anyway, 4x fewer pixels)
+BW,BH=OW//BS,OH//BS
+yy,xx=np.mgrid[0:BH,0:BW].astype(np.float32)
 def background(t):
-    img=np.zeros((H,W,3),np.float32); img[:]=C['bg']
+    img=np.zeros((BH,BW,3),np.float32); img[:]=C['bg']
     for col,cx,cy,r,ph in [(C['blue'],0.2,0.25,520,0),(C['cyan'],0.85,0.7,420,2),(C['amber'],0.3,0.95,300,4)]:
-        x=W*(cx+0.08*math.sin(t*0.5+ph)); y=H*(cy+0.05*math.cos(t*0.4+ph))
+        x=BW*(cx+0.08*math.sin(t*0.5+ph)); y=BH*(cy+0.05*math.cos(t*0.4+ph)); r=r/BS
         g=np.exp(-((xx-x)**2+(yy-y)**2)/(2*r*r))[...,None]*0.45
         img=img*(1-g)+np.array(col,np.float32)*g
     return img
-GRID=Image.new('RGBA',(W,H+48),(0,0,0,0)); gd=ImageDraw.Draw(GRID)
-for x in range(0,W,48): gd.line([(x,0),(x,H+48)],fill=(245,245,240,14))
-for y in range(0,H+48,48): gd.line([(0,y),(W,y)],fill=(245,245,240,14))
+GRID=Image.new('RGBA',(OW,OH+48),(0,0,0,0)); gd=ImageDraw.Draw(GRID)
+for x in range(0,OW,48): gd.line([(x,0),(x,OH+48)],fill=(245,245,240,14))
+for y in range(0,OH+48,48): gd.line([(0,y),(OW,y)],fill=(245,245,240,14))
 def rr(d,box,r,fill=None,outline=None,w=2): d.rounded_rectangle(box,radius=r,fill=fill,outline=outline,width=w)
 def ctext(d,y,s,f,fill,x=W//2):
     b=d.textbbox((0,0),s,font=f); d.text((x-(b[2]-b[0])//2-b[0],y),s,font=f,fill=fill)
 def a(c,al): return tuple(c)+(int(255*max(0,min(1,al))),)
-def label(d,y,s,col=C['cyan']):
-    f=F(28,'rb'); b=d.textbbox((0,0),s,font=f); w=b[2]+48
-    rr(d,(W//2-w//2,y-4,W//2+w//2,y+48),R['pill'],fill=a(col,0.16),outline=a(col,0.9)); ctext(d,y+3,s,f,col)
+def label(d,y,s,col=C['cyan'],x=None):  # pill label, centred on the stage, or starting at x
+    f=F(28,'rb'); b=d.textbbox((0,0),s,font=f); w=(b[2]+48)//2*2; x0=W//2-w//2 if x is None else x
+    rr(d,(x0,y-4,x0+w,y+48),R['pill'],fill=a(col,0.16),outline=a(col,0.9)); ctext(d,y+3,s,f,col,x0+w//2)
+def wrap(d,s,f,maxw):  # Japanese has no spaces: break by character, never starting a line with ー、。」 etc.
+    out,cur=[],''
+    for ch in s:
+        if cur and d.textlength(cur+ch,font=f)>maxw:
+            if ch in 'ーっゃゅょッャュョ」』）、。！？・' and len(cur)>1: out.append(cur[:-1]); cur=cur[-1]+ch
+            else: out.append(cur); cur=ch
+        else: cur+=ch
+    return out+([cur] if cur else [])
 # ---------- scenes: each draws on RGBA layer, lt = local time ----------
 def sc_hook(L,lt,d):
     label(d,170,'EVERY DAY')
@@ -147,6 +162,7 @@ def sc_shot(L,lt,d,sc,dd):
             im=Image.new('RGB',(1440,1000),(30,41,59)); ImageDraw.Draw(im).text((80,440),'screenshot: '+sc['img'],font=F(60),fill=(148,163,184))
         fw=1000; SHOT[sc['img']]=im.resize((fw,int(im.height*fw/im.width)),Image.LANCZOS)
     im=SHOT[sc['img']]
+    if LAND: return sc_shot_land(L,lt,d,sc,dd,im)
     label(d,150,sc['tag'],C['cyan']); ctext(d,220,sc['title'],F(50),C['white'])
     p=ease(lt/0.8); fx0,fy0,fx1,fy1=50,330+int((1-p)*60),W-50,1080+int((1-p)*60)
     # device/card mockup: raised surface, xl radius, window bar
@@ -161,33 +177,54 @@ def sc_shot(L,lt,d,sc,dd):
     crop=im.crop((cx,cy,cx+sw,cy+shh)).resize((vw,vh),Image.BILINEAR).convert('RGBA')
     m=Image.new('L',(vw,vh),0); ImageDraw.Draw(m).rounded_rectangle((0,0,vw,vh),R['lg'],fill=int(255*p)); crop.putalpha(m)
     L.alpha_composite(crop,(vx0,vy0))
+def sc_shot_land(L,lt,d,sc,dd,im):
+    # 16:9: tag + title on the left, the whole screenshot on the right (fitted, never stretched), slow push-in
+    label(d,170,sc['tag'],C['cyan'],x=100); y=270
+    for ln in wrap(d,sc['title'],F(60),470): d.text((100,y),ln,font=F(60),fill=C['white']); y+=84
+    p=ease(lt/0.8); ax0,ay0,ax1,ay1=640,70,OW-80,OH-200  # area for the device card
+    k=min((ax1-ax0-28)/im.width,(ay1-ay0-66)/im.height); vw,vh=int(im.width*k),int(im.height*k)
+    fx0=ax0+(ax1-ax0-vw-28)//2; fy0=ay0+(ay1-ay0-vh-66)//2+int((1-p)*60); fx1,fy1=fx0+vw+28,fy0+vh+66
+    sh=Image.new('RGBA',(OW,OH),(0,0,0,0)); ImageDraw.Draw(sh).rounded_rectangle((fx0+6,fy0+18,fx1+6,fy1+18),R['xl'],fill=(0,0,0,int(120*p))); L.alpha_composite(sh.filter(ImageFilter.GaussianBlur(14)))
+    rr(d,(fx0,fy0,fx1,fy1),R['xl'],fill=a(C['black'],p),outline=a(C['cyan'],0.7*p),w=3)
+    for k2,cc in enumerate([C['amber'],C['green'],C['cyan']]): d.ellipse((fx0+24+k2*28,fy0+20,fx0+40+k2*28,fy0+36),fill=a(cc,p))
+    z=lerp(1.0,1.08,min(lt/dd,1)); sw,shh=im.width/z,im.height/z; cx,cy=(im.width-sw)/2,(im.height-shh)*min(lt/dd,1)
+    crop=im.crop((int(cx),int(cy),int(cx+sw),int(cy+shh))).resize((vw,vh),Image.BILINEAR).convert('RGBA')
+    m=Image.new('L',(vw,vh),0); ImageDraw.Draw(m).rounded_rectangle((0,0,vw,vh),R['lg'],fill=int(255*p)); crop.putalpha(m)
+    L.alpha_composite(crop,(fx0+14,fy0+52))
 SC=dict(shot=sc_shot,hook=sc_hook,logo=sc_logo,tasks=sc_tasks,fleet=sc_fleet,community=sc_comm,pillars=sc_pillars,end=sc_end)
+STAGE_CROP=(0,130,W,1100)  # landscape: the part of the 9:16 stage that scenes draw on (above the subtitles)
 def scene_layer(i,t):
-    lt=t-starts[i]; L=Image.new('RGBA',(W,H),(0,0,0,0)); d=ImageDraw.Draw(L)
+    lt=t-starts[i]; sc=S[i]
+    if LAND and sc['scene']=='shot':
+        L=Image.new('RGBA',(OW,OH),(0,0,0,0)); sc_shot(L,lt,ImageDraw.Draw(L),sc,dur[i]); return L
+    L=Image.new('RGBA',(W,H),(0,0,0,0)); d=ImageDraw.Draw(L)
     zoom=1+0.03*(lt/dur[i])  # subtle push-in
-    sc=S[i]
     if sc['scene']=='shot': sc_shot(L,lt,d,sc,dur[i])
     else: SC[sc['scene']](L,lt,d)
     if zoom!=1:
         nw,nh=int(W*zoom),int(H*zoom); L=L.resize((nw,nh),Image.BILINEAR).crop(((nw-W)//2,(nh-H)//2,(nw-W)//2+W,(nh-H)//2+H))
+    if LAND:  # fit the stage into the 16:9 frame, centred, above the subtitles
+        st=L.crop(STAGE_CROP); k=(OH-190)/st.height; st=st.resize((int(st.width*k),OH-190),Image.BILINEAR)
+        L=Image.new('RGBA',(OW,OH),(0,0,0,0)); L.alpha_composite(st,((OW-st.width)//2,30))
     return L
 def draw_sub(L,t):
     for a0,a1,s in SUB:
         if a0<=t<a1:
             d=ImageDraw.Draw(L); f=F(44); b=d.textbbox((0,0),s,font=f); w=b[2]-b[0]+56
-            y=1130; f=F(44 if len(s)<=12 else 38); b=d.textbbox((0,0),s,font=f); w=b[2]-b[0]+56
-            rr(d,(W//2-w//2,y,W//2+w//2,y+84),R['pill'],fill=(13,15,18,215),outline=a(C['cyan'],0.6))
-            ctext(d,y+42-(b[3]+b[1])//2,s,f,C['white'])
+            y=OH-150; f=F(44 if len(s)<=12 else 38); b=d.textbbox((0,0),s,font=f); w=b[2]-b[0]+56
+            rr(d,(OW//2-w//2,y,OW//2+w//2,y+84),R['pill'],fill=(13,15,18,215),outline=a(C['cyan'],0.6))
+            ctext(d,y+42-(b[3]+b[1])//2,s,f,C['white'],OW//2)
 srt=open('subtitles.srt','w')
 def ts(x): return f"{int(x//3600):02}:{int(x%3600//60):02}:{int(x%60):02},{int(x*1000%1000):03}"
 for k,(a0,a1,s) in enumerate(SUB): srt.write(f"{k+1}\n{ts(a0)} --> {ts(a1)}\n{s}\n\n")
 srt.close()
 N=int(TOTAL*FPS)
-ff=subprocess.Popen(['ffmpeg','-y','-loglevel','error','-f','rawvideo','-pix_fmt','rgb24','-s',f'{W}x{H}','-r',str(FPS),'-i','-','-c:v','libx264','-preset','medium','-crf','20','-pix_fmt','yuv420p','video.mp4'],stdin=subprocess.PIPE)
+ff=subprocess.Popen(['ffmpeg','-y','-loglevel','error','-f','rawvideo','-pix_fmt','rgb24','-s',f'{OW}x{OH}','-r',str(FPS),'-i','-','-c:v','libx264','-preset','medium','-crf','20','-pix_fmt','yuv420p','video.mp4'],stdin=subprocess.PIPE)
 for n in range(N):
     t=n/FPS
     bg=Image.fromarray(background(t).clip(0,255).astype(np.uint8)).convert('RGBA')
-    off=int(t*12)%48; bg.alpha_composite(GRID.crop((0,off,W,off+H)))
+    if BS>1: bg=bg.resize((OW,OH),Image.BILINEAR)
+    off=int(t*12)%48; bg.alpha_composite(GRID.crop((0,off,OW,off+OH)))
     i=int(np.searchsorted(starts,t,side='right')-1)
     lay=scene_layer(i,t)
     # crossfade over the next scene's start (no dark flash: blend layers over shared bg)

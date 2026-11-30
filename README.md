@@ -1,7 +1,7 @@
 # robo-video-generator
 
-Robo Co-op の縦型ショート動画（9:16・日本語ナレーション＋字幕）を、**無料のスタックだけ**で作るテンプレート。
-A template for 9:16 Japanese promo shorts (narration + subtitles), built only on free tools.
+Robo Co-op の縦型ショート動画（9:16・日本語ナレーション＋字幕）を、**無料のスタックだけ**で作るテンプレート。横長（16:9）も選べます。
+A template for 9:16 Japanese promo shorts (narration + subtitles), built only on free tools. 16:9 landscape is also available.
 
 - Python + Pillow でコマごとに描画 → ffmpeg で H.264 に書き出し（APIキー不要・課金なし）
 - 音声: [edge-tts](https://github.com/rany2/edge-tts)（ja-JP-NanamiNeural）
@@ -28,6 +28,21 @@ PYTHON=.venv/bin/python ./run.sh            # config.json を使用 → out/vide
 PYTHON=.venv/bin/python ./run.sh config.local.json   # 環境ごとの設定（gitignore済み）
 ```
 
+### 縦長・横長 / Portrait or landscape
+`config.json` の `format` で選びます（既定は `portrait`）。台本はそのまま両方に使えます。
+Pick with `"format"` in `config.json` (default `portrait`); the same script works for both.
+
+| `format` | サイズ / Size | 向いている場所 / For |
+| --- | --- | --- |
+| `portrait` | 720×1280（9:16） | スマホ・LINE・Slack・ショート |
+| `landscape` | 1920×1080（16:9） | PC・画面共有・YouTube |
+
+```bash
+RVG_FORMAT=landscape PYTHON=.venv/bin/python ./run.sh   # config を書き換えずに横長で書き出す
+```
+横長では `shot` を左に見出し・右に画面の 16:9 レイアウトで描き、画面は縦横比を保ったまま全体を見せます。ほかの場面は縦型のレイアウトを横長の背景の中央に置きます。
+In landscape, `shot` scenes get a 16:9 layout (title left, whole screenshot right, never stretched); the other scenes keep their 9:16 layout, centred on a full-width background.
+
 ### script.json
 場面（scene）の配列。各場面に字幕行 `lines` を並べます。
 ```json
@@ -51,7 +66,7 @@ Robo Lab なら `logo_dir` を `.../robo-lab` にし、`C` のアクセント色
 Fonts: Noto Sans JP（日本語）/ Roboto（英字）— デザインシステム指定書体。イージングは `cubic-bezier(0.16,1,0.3,1)` 相当。
 
 ## 出力設定 / Output encode (phone-safe)
-720×1280, H.264 **Main** profile level 3.1, yuv420p, CRF 21, AAC 128k, `+faststart`。
+720×1280, H.264 **Main** profile level 3.1, yuv420p, CRF 21, AAC 128k, `+faststart`。横長（1920×1080）は同じ Main プロファイルの level 4.0。
 High プロファイル 1080p はスマホで再生できないことがあったため、この設定にしています。30秒で約5MB。
 
 ## ライセンス / License
